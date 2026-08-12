@@ -39,32 +39,52 @@ The **AI Research Agent** automates manual web research. Given any complex resea
 - **Language**: Python 3.10+
 - **Backend API**: FastAPI, Uvicorn, Pydantic
 - **Frontend UI**: Streamlit
-- **Agent Framework**: LangChain / LangGraph
+- **Agent Framework**: LangChain / LangGraph/OpenAI
 - **Search & Tools**: Tavily API, Serper API, DuckDuckGo Search, BeautifulSoup4, Requests
 - **Environment Management**: Python-dotenv
 
 ---
 
-## Project Structure
+## 🏗️ Architecture & Folder Structure
 
 ```text
-AI-Research-agent/
-│
-├── backend/
-│   ├── agent.py          
-│   ├── main.py           
-│   ├── models.py         
-│   ├── scraper.py        
-│   └── tools.py          
-│
+.
+├── app/
+│   ├── agents/
+│   │   ├── planner.py          # Breaks user queries into sub-research goals
+│   │   ├── researcher.py       # Queries RAG vectors and live web tools
+│   │   ├── reporter.py         # Compiles final research reports
+│   │   └── test_planner.py     # Agent unit tests
+│   ├── graphs/
+│   │   ├── graph.py            # LangGraph multi-agent graph compilation
+│   │   └── state.py            # Shared State definitions across agent nodes
+│   ├── rag/
+│   │   └── ingest.py           # Document chunking & vector store embedding pipeline
+│   └── tools/
+│       └── retrieve.py         # Local RAG retrieval tool wrapper
+├── data/
+│   └── uploaded_data.csv       # Dynamic datasets uploaded at runtime
+├── docs/                       # Static knowledge base documents
+│   ├── 9789352139248_toc.pdf
+│   ├── Deep Learning with Python.pdf
+│   ├── Introduction to statistical learning.pdf
+│   └── sales.csv
 ├── frontend/
-│   └── app.py            
-│
-├── scripts/
-│   ├── run.bat           
-│   └── setup.bat         
-│
-├── .env.example          
-├── .gitignore            
-├── requirements.txt      
-└── README.md
+│   └── test_ui.py              # UI test components
+├── tools/
+│   ├── retrieve.py             # Vector database retriever
+│   ├── search.py               # Document & database search utilities
+│   └── web_search.py          # Live Internet web search integration
+├── utils/
+│   └── pdf_generator.py        # Markdown to PDF report builder
+├── voice/
+│   ├── listener.py             # Speech-to-Text (STT) input processing
+│   ├── speaker.py              # Text-to-Speech (TTS) voice synthesis
+│   └── __init__.py
+├── .gitignore
+├── __init__.py
+├── main.py                     # Core execution CLI entrypoint
+├── packages.txt                # System-level dependencies
+├── README.md                   # Project documentation
+├── requirements.txt            # Python dependencies
+└── streamlit_app.py            # Streamlit Dashboard UI
