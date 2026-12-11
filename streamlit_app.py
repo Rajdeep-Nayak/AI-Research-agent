@@ -1,175 +1,57 @@
+"""Streamlit UI:  streamlit run streamlit_app.py"""
+
 import streamlit as st
 from dotenv import load_dotenv
-from openai import OpenAI
-import os
-import time  # <--- WAPAS ADD KIYA (Streaming ke liye)
 
-# 1. Load Environment
+from research_agent.graph import build_graph
+from research_agent.session import ResearchSession
+
 load_dotenv()
-client = OpenAI()
+st.set_page_config(page_title="AI Research Agent", layout="wide")
+st.title("AI Research Agent")
+st.caption("Clarify, approve the plan, then the agent researches your documents and the web in parallel "
+           "and writes a report where every citation points at a real source.")
 
-st.set_page_config(page_title="AI Research Consultant", page_icon="🕵️‍♂️", layout="wide")
-st.title("🕵️‍♂️ Consultative Research Agent")
 
-# --- SESSION STATE ---
-if "state" not in st.session_state:
-    st.session_state.state = "initial"
-if "user_topic" not in st.session_state:
-    st.session_state.user_topic = ""
-if "clarifications" not in st.session_state:
-    st.session_state.clarifications = ""
-if "research_plan" not in st.session_state:
-    st.session_state.research_plan = ""
-if "user_answers" not in st.session_state:
-    st.session_state.user_answers = ""
+@st.cache_resource
+def get_session() -> ResearchSession:
+    return ResearchSession(build_graph())
 
-# --- HELPER FUNCTIONS ---
 
-# 1. Streaming Function (WAPAS AAGAYA!) 🌊
-def stream_text(text):
-    """Simulates typing effect for the report."""
-    for word in text.split(" "):
-        yield word + " "
-        time.sleep(0.02)
+session = get_session()
+step = st.session_state.get("step")
 
-def get_clarification_questions(topic):
-    prompt = f"""
-    You are a Senior Research Consultant. 
-    The user wants to research: "{topic}".
-    Ask 3 critical questions to clarify their intent.
-    Format as a bulleted list.
-    """
-    completion = client.chat.completions.create(
-        model="gpt-4o", 
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return completion.choices[0].message.content
+if step is None:
+    question = st.text_area("What should I research?", placeholder="e.g. How are Indian banks using GenAI in 2026?")
+    if st.button("Start", type="primary", disabled=not question.strip()):
+        with st.spinner("Reading your request..."):
+            st.session_state.step = session.start(question)
+        st.rerun()
 
-def create_research_plan(topic, answers):
-    prompt = f"""
-    Topic: {topic}
-    User Constraints: {answers}
-    Create a strictly numbered Research Plan (max 5 steps).
-    """
-    completion = client.chat.completions.create(
-        model="gpt-4o", 
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return completion.choices[0].message.content
+elif step.pending and step.pending["type"] == "clarify":
+    st.subheader("A few questions first")
+    for q in step.pending["questions"]:
+        st.markdown(f"- {q}")
+    answers = st.text_area("Your answers")
+    if st.button("Continue", type="primary", disabled=not answers.strip()):
+        with st.spinner("Planning..."):
+            st.session_state.step = session.resume(step.thread_id, answers)
+        st.rerun()
 
-# --- IMPORT AGENT ---
-try:
-    from app.graphs.graph import graph
-    from app.utils.pdf_generator import create_pdf
-except ImportError:
-    st.error("⚠️ Backend modules missing.")
-    st.stop()
+elif step.pending and step.pending["type"] == "approve_plan":
+    st.subheader("Review the research plan")
+    st.caption("Edit, add or delete lines. One sub-question per line.")
+    edited = st.text_area("Plan", value="\n".join(step.pending["plan"]), height=200)
+    if st.button("Approve and research", type="primary"):
+        lines = [line for line in edited.splitlines() if line.strip()]
+        answer = {"approved": True} if lines == step.pending["plan"] else {"plan": lines}
+        with st.spinner("Researching in parallel, reviewing gaps, writing the report..."):
+            st.session_state.step = session.resume(step.thread_id, answer)
+        st.rerun()
 
-# =================================================
-# STAGE 1: INPUT
-# =================================================
-if st.session_state.state == "initial":
-    st.markdown("### 🎯 What do you want to research?")
-    topic = st.text_input("Enter topic:", placeholder="e.g., AI in Banking")
-    
-    if st.button("Start Analysis ➡️") and topic:
-        st.session_state.user_topic = topic
-        with st.spinner("🤔 Generating counter-questions..."):
-            questions = get_clarification_questions(topic)
-            st.session_state.clarifications = questions
-            st.session_state.state = "clarifying"
-            st.rerun()
-
-# =================================================
-# STAGE 2: CLARIFICATION
-# =================================================
-elif st.session_state.state == "clarifying":
-    st.markdown(f"### 🧐 Clarifying: {st.session_state.user_topic}")
-    st.info("Please answer these to help me focus:")
-    st.markdown(st.session_state.clarifications)
-    
-    answers = st.text_area("Your Answers:", height=150)
-    
-    col1, col2 = st.columns([1, 5])
-    with col1:
-        if st.button("🔙 Back"):
-            st.session_state.state = "initial"
-            st.rerun()
-    with col2:
-        if st.button("Generate Plan 📝") and answers:
-            st.session_state.user_answers = answers
-            with st.spinner("🗺️ Creating Strategy..."):
-                plan = create_research_plan(st.session_state.user_topic, answers)
-                st.session_state.research_plan = plan
-                st.session_state.state = "planning"
-                st.rerun()
-
-# =================================================
-# STAGE 3: PLAN APPROVAL
-# =================================================
-elif st.session_state.state == "planning":
-    st.markdown("### 🗺️ Review Research Plan")
-    st.success("Do you approve this plan?")
-    st.markdown(st.session_state.research_plan)
-    
-    col1, col2 = st.columns(2)
-    with col1:
-        if st.button("🔄 Edit Answers"):
-            st.session_state.state = "clarifying"
-            st.rerun()
-    with col2:
-        if st.button("🚀 Approve & Start"):
-            st.session_state.state = "researching"
-            st.rerun()
-
-# =================================================
-# STAGE 4: EXECUTION (STREAMING ADDED HERE) 🌊
-# =================================================
-elif st.session_state.state == "researching":
-    st.markdown(f"### 🔎 Researching: {st.session_state.user_topic}")
-    
-    final_prompt = f"""
-    Topic: {st.session_state.user_topic}
-    Context: {st.session_state.user_answers}
-    Plan: {st.session_state.research_plan}
-    """
-    
-    status_box = st.empty()
-    output_box = st.empty()
-    final_report = ""
-    
-    try:
-        config = {"configurable": {"thread_id": "1"}}
-        initial_state = {"task": final_prompt, "current_step": 0, "context": []}
-        
-        for event in graph.stream(initial_state, config=config):
-            for key, value in event.items():
-                if key == "planner":
-                    status_box.info("✅ **Plan Validated.**")
-                elif key == "researcher":
-                    status_box.info(f"🔎 **Gathering Intelligence... (Step {value.get('current_step', 1)})**")
-                elif key == "reporter":
-                    status_box.success("📝 **Writing Report...**")
-                    final_report = value.get("report", "")
-
-        status_box.empty()
-        
-        # --- ✨ MAGIC: STREAMING EFFECT ---
-        st.subheader("📄 Final Consultant Report")
-        if final_report:
-            # Ye line text ko type hote hue dikhayegi
-            st.write_stream(stream_text(final_report))
-        
-        # Post-Processing
-        if final_report:
-            st.markdown("---")
-            pdf_path = create_pdf(final_report)
-            with open(pdf_path, "rb") as f:
-                st.download_button("📥 Download PDF", data=f, file_name="consultant_report.pdf")
-            
-            if st.button("🆕 Start New Research"):
-                st.session_state.clear()
-                st.rerun()
-
-    except Exception as e:
-        st.error(f"❌ An error occurred: {e}")
+else:
+    st.markdown(step.report or "No report was produced.")
+    st.download_button("Download Markdown", step.report or "", file_name="research_report.md")
+    if st.button("New research"):
+        del st.session_state["step"]
+        st.rerun()
